@@ -113,8 +113,12 @@ mod unit_tests {
     #[test]
     fn fixture_requires_exactly_two_accounts() -> Result<()> {
         assert!(Fixture::new(Vec::new(), "E2E").is_err());
-        let mut genesis =
-            crate::fixture::genesis::GenesisFixture::four_validator_p10_with_accounts(3)?;
+        let mut genesis = GenesisFixture::build(GenesisConfig {
+            protocol: ProtocolVersion::P10,
+            validator_count: 4,
+            regular_account_count: 3,
+            epoch_duration: Duration::from_seconds(30),
+        })?;
         let mut accounts = genesis.accounts.split_off(4);
         let single = accounts.split_off(2);
         assert!(Fixture::new(single, "E2E").is_err());
@@ -123,12 +127,15 @@ mod unit_tests {
     }
 
     use super::*;
+    use crate::fixture::genesis::{GenesisConfig, GenesisFixture};
     use concordium_rust_sdk::{
         base::{
             common::cbor::cbor_encode,
             protocol_level_tokens::{CborHolderAccount, CoinInfo, TokenAmount, TokenModuleState},
         },
         protocol_level_tokens::TokenState,
+        smart_contracts::common::Duration,
+        types::ProtocolVersion,
     };
     #[test]
     fn comparison_normalizes_coin_info_but_preserves_supply_and_governor() -> Result<()> {

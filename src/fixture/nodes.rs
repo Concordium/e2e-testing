@@ -39,8 +39,14 @@ pub async fn stop(nodes: Vec<NodeFixture>, docker: &Docker) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fixture::{genesis::GenesisFixture, node::NodeConfig};
+    use crate::fixture::{
+        genesis::{GenesisConfig, GenesisFixture},
+        node::NodeConfig,
+    };
     use anyhow::Context;
+    use concordium_rust_sdk::{
+        smart_contracts::common::Duration as ChainDuration, types::ProtocolVersion,
+    };
     use std::time::Duration;
 
     #[tokio::test]
@@ -48,8 +54,12 @@ mod tests {
     async fn failed_start_cleans_up_previously_started_nodes() -> Result<()> {
         let docker = Docker::connect_with_local_defaults()?;
         let image = std::env::var("CONCORDIUM_NEW_IMAGE")?;
-        let genesis =
-            GenesisFixture::single_validator(concordium_rust_sdk::types::ProtocolVersion::P11)?;
+        let genesis = GenesisFixture::build(GenesisConfig {
+            protocol: ProtocolVersion::P11,
+            validator_count: 1,
+            regular_account_count: 1,
+            epoch_duration: ChainDuration::from_seconds(3_600),
+        })?;
         let bytes = concordium_rust_sdk::genesis::serialize_genesis(&genesis.genesis_data);
         let mut nodes = Vec::new();
         let startup = async {
@@ -97,7 +107,12 @@ mod tests {
         let docker = Docker::connect_with_local_defaults()?;
         let old = std::env::var("CONCORDIUM_OLD_IMAGE")?;
         let new = std::env::var("CONCORDIUM_NEW_IMAGE")?;
-        let genesis = GenesisFixture::four_validator_p10_with_accounts(0)?;
+        let genesis = GenesisFixture::build(GenesisConfig {
+            protocol: ProtocolVersion::P10,
+            validator_count: 4,
+            regular_account_count: 0,
+            epoch_duration: ChainDuration::from_seconds(30),
+        })?;
         let mut nodes = Vec::new();
         let result = async {
             let bytes = concordium_rust_sdk::genesis::serialize_genesis(&genesis.genesis_data);

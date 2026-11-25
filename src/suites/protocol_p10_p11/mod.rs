@@ -7,7 +7,7 @@ mod tests;
 mod wait;
 
 use crate::fixture::{
-    genesis::GenesisFixture,
+    genesis::{GenesisConfig, GenesisFixture},
     node::{NodeConfig, NodeFixture},
     nodes,
 };
@@ -16,6 +16,7 @@ use anyhow::{Context, Result, ensure};
 use bollard::Docker;
 use concordium_rust_sdk::{
     base::updates::UpdatePayload, common::types::TransactionTime, id::types::AccountAddress,
+    smart_contracts::common::Duration as ChainDuration, types::ProtocolVersion,
     v2::BlockIdentifier,
 };
 use lifecycle::{CleanupContext, TestContext, UpgradeRegistry};
@@ -131,9 +132,12 @@ async fn execute(
         update_payload_sha256 = %payload::payload_hash()?, "Resolved test images and payload");
     // --- start: Retain each successful start before readiness checks or cancellation. ---
     tracing::info!("Generating genesis");
-    let mut genesis = GenesisFixture::four_validator_p10_with_accounts(u32::try_from(
-        lifecycle::account_count(tests),
-    )?)?;
+    let mut genesis = GenesisFixture::build(GenesisConfig {
+        protocol: ProtocolVersion::P10,
+        validator_count: VALIDATOR_COUNT as u32,
+        regular_account_count: u32::try_from(lifecycle::account_count(tests))?,
+        epoch_duration: ChainDuration::from_seconds(30),
+    })?;
     let accounts: Vec<AccountAddress> = genesis
         .accounts
         .iter()
