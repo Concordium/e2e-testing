@@ -21,9 +21,9 @@ use concordium_rust_sdk::{
         AmountFraction, BakerCredentials, CapitalBound, CommissionRanges, CooldownParameters,
         DurationSeconds, Energy, Epoch, ExchangeRate, FinalizationCommitteeParameters,
         GASRewardsV1, InclusiveRange, LeverageFactor, MintDistributionV1, MintRate,
-        PartsPerHundredThousands, PoolParameters, RewardPeriodLength, TimeParameters,
-        TimeoutParameters, TransactionFeeDistribution, UpdateKeysIndex, UpdateKeysThreshold,
-        ValidatorScoreParameters, hashes::LeadershipElectionNonce,
+        PartsPerHundredThousands, PoolParameters, ProtocolVersion, RewardPeriodLength,
+        TimeParameters, TimeoutParameters, TransactionFeeDistribution, UpdateKeysIndex,
+        UpdateKeysThreshold, ValidatorScoreParameters, hashes::LeadershipElectionNonce,
     },
 };
 
@@ -35,6 +35,20 @@ pub use concordium_rust_sdk::genesis::types::GenesisAccount;
 /// Validator signing keys with a synchronous lock.
 /// Release the lock before an asynchronous call.
 pub type LockedValidator = std::sync::Mutex<BakerCredentials>;
+
+/// Settings for the genesis block of a test chain.
+pub struct GenesisConfig {
+    /// Protocol version at genesis.
+    pub protocol: ProtocolVersion,
+    /// Number of validators at genesis. Use at least one validator.
+    /// Each validator has a balance of 3,500,000 CCD and a stake of 3,000,000 CCD.
+    pub validator_count: u32,
+    /// Number of funded accounts that are not validators.
+    /// Each regular account has a balance of 100,000 CCD and no stake.
+    pub regular_account_count: u32,
+    /// Length of one epoch at genesis.
+    pub epoch_duration: Duration,
+}
 
 /// Genesis state and signing keys for a temporary chain.
 pub struct GenesisFixture {
@@ -51,32 +65,22 @@ pub struct GenesisFixture {
 // ── Construction ──────────────────────────────────────────────────────────────
 
 impl GenesisFixture {
-    /// Generate a fresh P10 single-validator genesis block timestamped to now.
-    ///
-    /// Creates:
-    /// - 1 validator account (balance 3.5M CCD, staking 3M CCD)
-    /// - 1 funded regular account (100k CCD)
-    /// - 1 identity provider and 1 anonymity revoker
-    /// - Governance keys with 2-of-3 thresholds
-    pub fn single_validator_p10() -> Result<Self> {
-        Self::build_p10(1, 1, 3_600_000)
-    }
-
-    /// Generate four P10 validators and the regular accounts requested by protocol tests.
-    pub fn four_validator_p10_with_accounts(regular_account_count: u32) -> Result<Self> {
-        Self::build_p10(4, regular_account_count, 30_000)
-    }
-
-    /// Build P10 genesis data with equal validator stakes. Durations use milliseconds.
-    /// The validator count must be at least one.
-    fn build_p10(
-        validator_count: u32,
-        regular_account_count: u32,
-        epoch_duration_ms: u64,
-    ) -> Result<Self> {
+    /// Build genesis fixture.
+    pub fn build(config: GenesisConfig) -> Result<Self> {
+        let GenesisConfig {
+            protocol,
+            validator_count,
+            regular_account_count,
+            epoch_duration,
+        } = config;
         let now_ms = chrono::Utc::now().timestamp_millis() as u64;
 
-        let builder = genesis::genesis_builder_p10()
+        let builder = match protocol {
+            ProtocolVersion::P10 => genesis::genesis_builder_p10(),
+            ProtocolVersion::P11 => genesis::genesis_builder_p11(),
+            _ => anyhow::bail!("Unsupported genesis fixture protocol: {protocol:?}"),
+        };
+        let builder = builder
             .generate_crypto_params("concordium-e2e-test".to_string())
             .generate_identity_providers(IpIdentity::from(0), 1)
             .generate_anonymity_revokers(
@@ -95,7 +99,7 @@ impl GenesisFixture {
                 foundation: true,
             });
         // Only the first validator is the foundation account. The builder
-        // rejects empty batches, so leave the smoke topology unchanged.
+        // rejects empty batches, so skip this batch for a single validator.
         let builder = if validator_count > 1 {
             builder.generate_accounts(FreshAccountConfig {
                 count: validator_count - 1,
@@ -124,15 +128,17 @@ impl GenesisFixture {
         } else {
             builder
         };
+        let mut governance_keys = make_governance_keys();
+        let mut parameters = make_protocol_params(now_ms, validator_count, epoch_duration);
+        if protocol == ProtocolVersion::P11 {
+            governance_keys.level2.token_parameters = Some(make_access(&[0, 1, 2], 2));
+            parameters.chain.max_lock_duration = Some(Duration::from_millis(86_400_000));
+        }
         let output = builder
-            .generate_governance_keys(make_governance_keys())
-            .with_protocol(make_protocol_params(
-                now_ms,
-                validator_count,
-                epoch_duration_ms,
-            ))
+            .generate_governance_keys(governance_keys)
+            .with_protocol(parameters)
             .build()
-            .context("Failed to build P10 genesis block")?;
+            .with_context(|| format!("Failed to build {protocol:?} genesis block"))?;
 
         let validators = output
             .baker_credentials
@@ -197,14 +203,14 @@ fn make_governance_keys() -> GovernanceKeysGenerateConfig {
 fn make_protocol_params(
     genesis_time_ms: u64,
     validator_count: u32,
-    epoch_duration_ms: u64,
+    epoch_duration: Duration,
 ) -> ProtocolParamsCPV3 {
     ProtocolParamsCPV3 {
         core: CoreGenesisParametersV1 {
             genesis_time: Timestamp {
                 millis: genesis_time_ms,
             },
-            epoch_duration: Duration::from_millis(epoch_duration_ms),
+            epoch_duration,
             signature_threshold: Ratio::new(2, 3).unwrap(),
         },
         chain: GenesisChainParametersV3 {
