@@ -19,6 +19,7 @@ use crate::report::{Check, Outcome, SuiteReport};
 use anyhow::{Context, Result};
 use bollard::Docker;
 use concordium_rust_sdk::{
+    genesis::output::GeneratedKeyPair,
     id::types::AccountAddress,
     smart_contracts::common::Duration,
     types::{ProtocolVersion, queries::ProtocolVersionInt},
@@ -42,10 +43,17 @@ pub struct SmokeTest {
     pub run: TestRun,
 }
 
-/// Public account addresses and the node shared by smoke checks.
+/// Public account addresses, governance keys, and the node shared by smoke checks.
 pub struct TestContext {
     /// Genesis addresses in order, with the validator first.
     pub(crate) accounts: Vec<AccountAddress>,
+    /// Keys for signing chain updates.
+    ///
+    /// These are behind a mutex to provide a way for the concurrent tests to coordinate
+    /// chain-updates without conflicting update sequence numbers.
+    /// The intention is that tests hold the lock from update sequence number lookup through
+    /// finalization.
+    pub(crate) governance: tokio::sync::Mutex<Vec<GeneratedKeyPair>>,
     /// The running validator node.
     pub(crate) validator_node: NodeFixture,
 }
@@ -157,6 +165,7 @@ pub async fn run(image: &str, protocol: ProtocolVersion) -> Result<SuiteReport> 
             .iter()
             .map(|account| account.address)
             .collect(),
+        governance: tokio::sync::Mutex::new(genesis.governance_keys),
         validator_node: node,
     };
 
