@@ -17,7 +17,7 @@ use concordium_rust_sdk::{
         },
         updates::CreatePlt,
     },
-    protocol_level_tokens::{LockEvent, OperationEvent, TokenEventDetails},
+    protocol_level_tokens::{LockEvent, OperationEvent},
     types::{
         AccountTransactionEffects, BlockItemSummary, RejectReason,
         hashes::BlockHash,
@@ -27,7 +27,7 @@ use concordium_rust_sdk::{
 };
 use futures_util::TryStreamExt;
 
-fn amount(value: u64) -> TokenAmount {
+pub(super) fn amount(value: u64) -> TokenAmount {
     TokenAmount::from_raw(value, 0)
 }
 
@@ -281,34 +281,7 @@ pub(super) async fn run(context: &TestContext, accounts: Vec<GenesisAccount>) ->
         "lock-send",
     )
     .await?;
-    let send_events = events(&receipt)?;
-    ensure!(
-        send_events.iter().any(|event| matches!(
-            event.as_known(),
-            Some(OperationEvent::Lock(LockEvent::UnlockAmount(e)))
-                if e.lock_id == created_id
-                    && e.token_id == id
-                    && e.token_holder == (TokenHolder::Account { address: a.address })
-                    && e.amount == amount(10)
-        )),
-        "Missing send unlock effect"
-    );
-    ensure!(
-        send_events.iter().any(|event| {
-            let Some(OperationEvent::Token(e)) = event.as_known() else {
-                return false;
-            };
-            e.token_id == id
-                && matches!(
-                    &e.event,
-                    TokenEventDetails::Transfer(t)
-                        if t.from == (TokenHolder::Account { address: a.address })
-                            && t.to == (TokenHolder::Account { address: b.address })
-                            && t.amount == amount(10)
-                )
-        }),
-        "Missing send transfer effect"
-    );
+    super::support::check_send_effects(&receipt, &id, &created_id, a, b, amount(10))?;
     check(
         &mut client,
         block,
@@ -405,7 +378,7 @@ pub(super) async fn run(context: &TestContext, accounts: Vec<GenesisAccount>) ->
     Ok(())
 }
 
-async fn submit(
+pub(super) async fn submit(
     client: &mut Client,
     a: &GenesisAccount,
     ops: &[OperationInput],
@@ -421,7 +394,7 @@ async fn submit(
         .with_context(|| format!("{label} transaction failed"))
 }
 
-fn events(
+pub(super) fn events(
     receipt: &BlockItemSummary,
 ) -> Result<&[concordium_rust_sdk::v2::Upward<OperationEvent>]> {
     let effects = receipt
@@ -437,7 +410,7 @@ fn events(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn account(
+pub(super) async fn account(
     client: &mut Client,
     block: BlockHash,
     who: &GenesisAccount,
@@ -479,7 +452,7 @@ async fn account(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn check(
+pub(super) async fn check(
     client: &mut Client,
     block: BlockHash,
     a: &GenesisAccount,
