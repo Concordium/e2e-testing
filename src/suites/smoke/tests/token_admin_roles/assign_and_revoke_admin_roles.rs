@@ -14,7 +14,7 @@ use concordium_rust_sdk::base::protocol_level_tokens::TokenAmount;
 use concordium_rust_sdk::base::protocol_level_tokens::TokenId;
 use concordium_rust_sdk::base::protocol_level_tokens::TokenModuleEvent;
 use concordium_rust_sdk::base::protocol_level_tokens::TokenRoleAuthorizations;
-use concordium_rust_sdk::base::protocol_level_tokens::operations as token_operations;
+use concordium_rust_sdk::base::protocol_level_tokens::token_operations;
 use concordium_rust_sdk::id::types::AccountAddress;
 use concordium_rust_sdk::v2::Client;
 

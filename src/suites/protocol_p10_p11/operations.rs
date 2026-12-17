@@ -8,7 +8,7 @@ use concordium_rust_sdk::{
         common::cbor::cbor_encode,
         protocol_level_tokens::{
             CborHolderAccount, CoinInfo, MetadataUrl, TokenAmount, TokenId,
-            TokenModuleInitializationParameters, operations,
+            TokenModuleInitializationParameters, token_operations,
         },
         updates::{self, CreatePlt, UpdatePayload},
     },
@@ -233,7 +233,7 @@ pub async fn mint(client: &mut Client, sender: &GenesisAccount, id: &TokenId) ->
         nonce,
         expiry(),
         id.clone(),
-        [operations::mint_tokens(TokenAmount::from_raw(100, 0))]
+        [token_operations::mint_tokens(TokenAmount::from_raw(100, 0))]
             .into_iter()
             .collect(),
     );
@@ -267,7 +267,7 @@ pub async fn transfer_token(
         nonce,
         expiry(),
         id.clone(),
-        [operations::transfer_tokens(recipient, amount)]
+        [token_operations::transfer_tokens(recipient, amount)]
             .into_iter()
             .collect(),
     );

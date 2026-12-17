@@ -2,8 +2,8 @@
 
 use super::super::super::{SmokeTest, TestContext};
 use super::support::create_mint_burn_token;
-use super::support::metadata;
 use super::support::{execute_expecting_rejection, execute_expecting_success};
+use super::support::{metadata, update_metadata};
 use crate::fixture::genesis::GenesisAccount;
 use crate::operations;
 use crate::registry::TestGroup;
@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use concordium_rust_sdk::base::protocol_level_tokens::TokenAdminRole;
 use concordium_rust_sdk::base::protocol_level_tokens::TokenAmount;
 use concordium_rust_sdk::base::protocol_level_tokens::TokenId;
-use concordium_rust_sdk::base::protocol_level_tokens::operations as token_operations;
+use concordium_rust_sdk::base::protocol_level_tokens::token_operations;
 
 pub(super) fn register(group: &mut TestGroup<'_, SmokeTest>) {
     group.register(
@@ -102,18 +102,15 @@ async fn roles_are_token_local_and_assignments_take_effect_within_the_transactio
     )
     .await?;
     let before = block;
-    let first = metadata("https://example.invalid/first");
-    let last = metadata("https://example.invalid/last");
+    let first = "https://example.invalid/first";
+    let last = "https://example.invalid/last";
     let (block, summary) = operations::update_token(
         &mut client,
         governance_account,
         &id,
-        [
-            token_operations::update_metadata(first),
-            token_operations::update_metadata(last.clone()),
-        ]
-        .into_iter()
-        .collect(),
+        [update_metadata(first), update_metadata(last)]
+            .into_iter()
+            .collect(),
         "replace-metadata-twice",
     )
     .await?;
@@ -129,7 +126,7 @@ async fn roles_are_token_local_and_assignments_take_effect_within_the_transactio
             .token_state
             .decode_module_state()?
             .metadata
-            == Some(last),
+            == Some(metadata(last)),
         "Final metadata reference was not retained"
     );
     ensure!(

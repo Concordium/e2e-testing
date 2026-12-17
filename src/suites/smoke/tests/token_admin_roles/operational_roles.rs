@@ -2,15 +2,15 @@
 
 use super::super::super::{SmokeTest, TestContext};
 use super::support::create_mint_burn_token;
-use super::support::metadata;
 use super::support::{execute_expecting_rejection, execute_expecting_success};
+use super::support::{metadata, update_metadata};
 use crate::fixture::genesis::GenesisAccount;
 use crate::registry::TestGroup;
 use anyhow::ensure;
 use anyhow::{Context, Result};
 use concordium_rust_sdk::base::protocol_level_tokens::TokenAdminRole;
 use concordium_rust_sdk::base::protocol_level_tokens::TokenAmount;
-use concordium_rust_sdk::base::protocol_level_tokens::operations as token_operations;
+use concordium_rust_sdk::base::protocol_level_tokens::token_operations;
 
 pub(super) fn register(group: &mut TestGroup<'_, SmokeTest>) {
     group.register(
@@ -400,7 +400,7 @@ async fn pause_role_does_not_authorize_metadata_updates(
         &mut client,
         pause_role_holder,
         &id,
-        token_operations::update_metadata(metadata("https://example.invalid/pause-only")),
+        update_metadata("https://example.invalid/pause-only"),
     )
     .await?;
     Ok(())
@@ -431,12 +431,12 @@ async fn update_metadata_role_does_not_authorize_pausing(
         ),
     )
     .await?;
-    let replacement = metadata("https://example.invalid/metadata-only");
+    let replacement = "https://example.invalid/metadata-only";
     let updated = execute_expecting_success(
         &mut client,
         update_metadata_role_holder,
         &id,
-        token_operations::update_metadata(replacement.clone()),
+        update_metadata(replacement),
     )
     .await?;
     ensure!(
@@ -447,7 +447,7 @@ async fn update_metadata_role_does_not_authorize_pausing(
             .token_state
             .decode_module_state()?
             .metadata
-            == Some(replacement),
+            == Some(metadata(replacement)),
         "Delegated metadata update did not replace the reference"
     );
     execute_expecting_rejection(
@@ -578,14 +578,10 @@ async fn operational_role_holders_remain_subject_to_token_restrictions(
         ),
     )
     .await?;
-    let replacement = metadata("https://example.invalid/replacement");
-    let updated = execute_expecting_success(
-        &mut client,
-        token_holder,
-        &id,
-        token_operations::update_metadata(replacement.clone()),
-    )
-    .await?;
+    let replacement = "https://example.invalid/replacement";
+    let updated =
+        execute_expecting_success(&mut client, token_holder, &id, update_metadata(replacement))
+            .await?;
     ensure!(
         client
             .get_token_info(id.clone(), updated)
@@ -594,7 +590,7 @@ async fn operational_role_holders_remain_subject_to_token_restrictions(
             .token_state
             .decode_module_state()?
             .metadata
-            == Some(replacement),
+            == Some(metadata(replacement)),
         "Paused metadata replacement not stored"
     );
     let (unpaused, revoked) = tokio::join!(

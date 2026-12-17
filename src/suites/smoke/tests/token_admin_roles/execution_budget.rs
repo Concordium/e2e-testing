@@ -2,7 +2,7 @@
 
 use super::super::super::{SmokeTest, TestContext};
 use super::support::create_mint_burn_token;
-use super::support::metadata;
+use super::support::update_metadata;
 use crate::fixture::genesis::GenesisAccount;
 use crate::operations;
 use crate::registry::TestGroup;
@@ -15,12 +15,12 @@ use concordium_rust_sdk::base::protocol_level_tokens::TokenId;
 use concordium_rust_sdk::base::protocol_level_tokens::TokenOperation;
 use concordium_rust_sdk::base::protocol_level_tokens::TokenOperations;
 use concordium_rust_sdk::base::protocol_level_tokens::TokenOperationsPayload;
-use concordium_rust_sdk::base::protocol_level_tokens::operations as token_operations;
+use concordium_rust_sdk::base::protocol_level_tokens::token_operations;
 use concordium_rust_sdk::types::BlockItemSummary;
 use concordium_rust_sdk::types::Energy;
 use concordium_rust_sdk::types::transactions::BlockItem;
-use concordium_rust_sdk::types::transactions::Payload;
 use concordium_rust_sdk::types::transactions::construct;
+use concordium_rust_sdk::types::transactions::{Payload, TokenUpdatePayload};
 use concordium_rust_sdk::v2::BlockIdentifier;
 use concordium_rust_sdk::v2::Client;
 
@@ -74,7 +74,7 @@ async fn reject_admin_operations_that_exhaust_energy_or_contain_malformed_input(
         &mut client,
         governance_account,
         &id,
-        token_operations::update_metadata(metadata("https://example.invalid/budget")),
+        update_metadata("https://example.invalid/budget"),
     )
     .await
     .context("Metadata update with exhausted execution energy must be rejected")?;
@@ -136,10 +136,10 @@ async fn rejected_payload(
             },
         },
         Payload::TokenUpdate {
-            payload: TokenOperationsPayload {
+            payload: TokenUpdatePayload::Scoped(TokenOperationsPayload {
                 token_id: id.clone(),
                 operations: bytes.into(),
-            },
+            }),
         },
     )
     .sign(&sender.account_keys);

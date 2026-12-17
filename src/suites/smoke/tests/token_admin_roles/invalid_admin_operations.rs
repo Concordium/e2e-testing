@@ -2,17 +2,23 @@
 
 use super::super::super::{SmokeTest, TestContext};
 use super::support::{
-    create_mint_burn_token, execute_expecting_rejection, execute_successful_batch, metadata,
+    create_mint_burn_token, execute_expecting_rejected_transaction, execute_expecting_rejection,
+    execute_successful_batch, update_metadata,
 };
 use crate::fixture::genesis::GenesisAccount;
-use crate::registry::TestGroup;
+use crate::{operations::expiry, registry::TestGroup};
 use anyhow::{Context, Result, ensure};
 use concordium_rust_sdk::{
     base::{
-        common::cbor::value::Value,
-        protocol_level_tokens::{TokenAdminRole, TokenId, operations as token_operations},
+        common::cbor::{cbor_encode, value::Value},
+        protocol_level_tokens::{
+            TokenAdminRole, TokenId, TokenOperationsPayload, token_operations,
+        },
     },
     id::types::AccountAddress,
+    types::transactions::{
+        ExactSizeTransactionSigner, Payload, TokenUpdatePayload, construct, cost,
+    },
     v2::{BlockIdentifier, Client},
 };
 use futures_util::FutureExt;
@@ -274,7 +280,7 @@ async fn reject_metadata_without_update_metadata_role(
         &mut client,
         sender,
         id,
-        token_operations::update_metadata(metadata("https://example.invalid/unauthorized")),
+        update_metadata("https://example.invalid/unauthorized"),
     )
     .await
     .context("Metadata update without the update-metadata role must be rejected")?;
@@ -286,17 +292,42 @@ async fn reject_metadata_with_unsupported_fields(
     sender: &GenesisAccount,
     id: &TokenId,
 ) -> Result<()> {
-    let mut reference = metadata("https://example.invalid/extra");
-    reference
-        .additional
-        .insert("name".into(), Value::Text("unsupported".into()));
-    execute_expecting_rejection(
-        &mut client,
-        sender,
-        id,
-        token_operations::update_metadata(reference),
+    // The typed builder cannot encode extra metadata fields.
+    let operations = cbor_encode(&vec![Value::Map(vec![(
+        Value::Text("updateMetadata".into()),
+        Value::Map(vec![
+            (
+                Value::Text("url".into()),
+                Value::Text("https://example.invalid/extra".into()),
+            ),
+            (
+                Value::Text("name".into()),
+                Value::Text("unsupported".into()),
+            ),
+        ]),
+    )])]);
+    let nonce = client
+        .get_next_account_sequence_number(&sender.address)
+        .await?
+        .nonce;
+    let transaction = construct::make_transaction(
+        sender.address,
+        nonce,
+        expiry(),
+        construct::GivenEnergy::Add {
+            num_sigs: sender.account_keys.num_keys(),
+            energy: cost::PLT_OPERATIONS_TRANSACTIONS + cost::PLT_UPDATE_TOKEN_METADATA,
+        },
+        Payload::TokenUpdate {
+            payload: TokenUpdatePayload::Scoped(TokenOperationsPayload {
+                token_id: id.clone(),
+                operations: operations.into(),
+            }),
+        },
     )
-    .await
-    .context("Metadata update with unsupported fields must be rejected")?;
+    .sign(&sender.account_keys);
+    execute_expecting_rejected_transaction(&mut client, sender, id, transaction, None)
+        .await
+        .context("Metadata update with unsupported fields must be rejected")?;
     Ok(())
 }
