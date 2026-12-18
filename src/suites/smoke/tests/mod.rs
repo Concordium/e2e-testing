@@ -8,6 +8,7 @@ mod accounts;
 mod finalisation;
 mod health;
 mod token_admin_roles;
+mod token_locks;
 mod transfers;
 
 /// Register checks in report order.
@@ -19,6 +20,7 @@ pub fn register(protocol: ProtocolVersion) -> TestRegistry<SmokeTest> {
     finalisation::register(&mut registry);
     if protocol >= ProtocolVersion::P11 {
         token_admin_roles::register(&mut registry);
+        token_locks::register(&mut registry);
     }
     registry
 }
