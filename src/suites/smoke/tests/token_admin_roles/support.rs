@@ -7,15 +7,17 @@ use anyhow::ensure;
 use anyhow::{Context, Result};
 use concordium_rust_sdk::base::common::cbor::cbor_encode;
 use concordium_rust_sdk::base::protocol_level_tokens::MetadataUrl;
-use concordium_rust_sdk::base::protocol_level_tokens::TokenId;
-use concordium_rust_sdk::base::protocol_level_tokens::TokenModuleEvent;
-use concordium_rust_sdk::base::protocol_level_tokens::TokenModuleInitializationParameters;
-use concordium_rust_sdk::base::protocol_level_tokens::TokenOperation;
+use concordium_rust_sdk::base::protocol_level_tokens::{
+    TokenId, TokenMetadataUrlDetails, TokenModuleEvent, TokenModuleInitializationParameters,
+    TokenOperation, token_operations,
+};
 use concordium_rust_sdk::base::updates::CreatePlt;
-use concordium_rust_sdk::protocol_level_tokens::TokenEventDetails;
+use concordium_rust_sdk::id::types::AccountAddress;
+use concordium_rust_sdk::protocol_level_tokens::{OperationEvent, TokenEventDetails};
 use concordium_rust_sdk::types::AccountTransactionEffects;
 use concordium_rust_sdk::types::BlockItemSummary;
 use concordium_rust_sdk::types::hashes::BlockHash;
+use concordium_rust_sdk::types::transactions::{AccountTransaction, BlockItem, EncodedPayload};
 use concordium_rust_sdk::v2::Client;
 
 pub(super) fn metadata(url: &str) -> MetadataUrl {
@@ -24,6 +26,13 @@ pub(super) fn metadata(url: &str) -> MetadataUrl {
         checksum_sha_256: None,
         additional: Default::default(),
     }
+}
+
+pub(super) fn update_metadata(url: &str) -> TokenOperation {
+    token_operations::update_metadata(TokenMetadataUrlDetails {
+        url: url.into(),
+        checksum_sha_256: None,
+    })
 }
 
 /// Create a zero-decimal token with mint/burn enabled, zero supply, and no lists.
@@ -98,7 +107,11 @@ pub(super) async fn execute_expecting_success(
     operation: TokenOperation,
 ) -> Result<BlockHash> {
     let expected_metadata = match &operation {
-        TokenOperation::UpdateMetadata(reference) => Some(reference.clone()),
+        TokenOperation::UpdateMetadata(reference) => Some(MetadataUrl {
+            url: reference.url.clone(),
+            checksum_sha_256: reference.checksum_sha_256,
+            additional: Default::default(),
+        }),
         _ => None,
     };
     let (block, summary) = operations::update_token(
@@ -132,6 +145,28 @@ pub(super) async fn execute_expecting_rejection(
     id: &TokenId,
     operation: TokenOperation,
 ) -> Result<BlockHash> {
+    let target_account = match &operation {
+        TokenOperation::Transfer(details) => Some(details.recipient.address),
+        TokenOperation::AddAllowList(details)
+        | TokenOperation::RemoveAllowList(details)
+        | TokenOperation::AddDenyList(details)
+        | TokenOperation::RemoveDenyList(details) => Some(details.target.address),
+        _ => None,
+    };
+    let transaction =
+        operations::sign_token_update(client, sender, id, [operation].into_iter().collect())
+            .await?;
+    execute_expecting_rejected_transaction(client, sender, id, transaction, target_account).await
+}
+
+/// Check the finalized rejection and state effects of a signed token update.
+pub(super) async fn execute_expecting_rejected_transaction(
+    client: &mut Client,
+    sender: &GenesisAccount,
+    id: &TokenId,
+    transaction: AccountTransaction<EncodedPayload>,
+    target_account: Option<AccountAddress>,
+) -> Result<BlockHash> {
     let baseline = client
         .get_block_info(concordium_rust_sdk::v2::BlockIdentifier::LastFinal)
         .await?
@@ -146,14 +181,6 @@ pub(super) async fn execute_expecting_rejection(
     let authorizations_before = client
         .get_token_authorizations(baseline, id.clone())
         .await?;
-    let target_account = match &operation {
-        TokenOperation::Transfer(details) => Some(details.recipient.address),
-        TokenOperation::AddAllowList(details)
-        | TokenOperation::RemoveAllowList(details)
-        | TokenOperation::AddDenyList(details)
-        | TokenOperation::RemoveDenyList(details) => Some(details.target.address),
-        _ => None,
-    };
     let target_before = if let Some(target) = target_account {
         client
             .get_account_info(&target.into(), baseline)
@@ -166,11 +193,9 @@ pub(super) async fn execute_expecting_rejection(
     } else {
         None
     };
-    let (block, summary) = operations::update_token(
+    let (block, summary) = operations::submit_receipt(
         client,
-        sender,
-        id,
-        [operation].into_iter().collect(),
+        BlockItem::AccountTransaction(transaction),
         "administration-scenario",
     )
     .await?;
@@ -259,7 +284,9 @@ pub(super) fn single_module_event(
         anyhow::bail!("Expected token-update effects");
     };
     ensure!(events.len() == 1, "Expected exactly one token event");
-    let event = &events[0];
+    let Some(OperationEvent::Token(event)) = events[0].as_known() else {
+        anyhow::bail!("Expected a known token event");
+    };
     ensure!(event.token_id == *id, "Event identifies another token");
     let TokenEventDetails::Module(event) = &event.event else {
         anyhow::bail!("Expected a token-module event");

@@ -9,9 +9,7 @@ use crate::fixture::genesis::GenesisAccount;
 use crate::registry::TestGroup;
 use anyhow::{Context, Result};
 use concordium_rust_sdk::{
-    base::protocol_level_tokens::{
-        TokenAdminRole, TokenAmount, TokenId, operations as token_operations,
-    },
+    base::protocol_level_tokens::{TokenAdminRole, TokenAmount, TokenId, token_operations},
     v2::Client,
 };
 

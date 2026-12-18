@@ -16,7 +16,7 @@ use concordium_rust_sdk::{
     types::{
         BlockItemSummary, UpdateKeysIndex,
         hashes::BlockHash,
-        transactions::{BlockItem, EncodedPayload, send},
+        transactions::{AccountTransaction, BlockItem, EncodedPayload, send},
     },
     v2::{BlockIdentifier, Client},
 };
@@ -96,18 +96,27 @@ pub(crate) async fn update_token(
     operations: TokenOperations,
     label: &str,
 ) -> Result<(BlockHash, BlockItemSummary)> {
+    let transaction = sign_token_update(client, sender, id, operations).await?;
+    submit_receipt(client, BlockItem::AccountTransaction(transaction), label).await
+}
+
+/// Sign a scoped token update with the sender's next nonce.
+pub(crate) async fn sign_token_update(
+    client: &mut Client,
+    sender: &GenesisAccount,
+    id: &TokenId,
+    operations: TokenOperations,
+) -> Result<AccountTransaction<EncodedPayload>> {
     let nonce = client
         .get_next_account_sequence_number(&sender.address)
         .await?
         .nonce;
-    let expiry = expiry();
-    let transaction = send::token_update_operations(
+    Ok(send::token_update_operations(
         &sender.account_keys,
         sender.address,
         nonce,
-        expiry,
+        expiry(),
         id.clone(),
         operations,
-    );
-    submit_receipt(client, BlockItem::AccountTransaction(transaction), label).await
+    ))
 }

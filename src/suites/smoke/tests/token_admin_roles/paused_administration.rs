@@ -3,7 +3,7 @@
 use super::super::super::{SmokeTest, TestContext};
 use super::support::{
     create_mint_burn_token_with_compliance_lists, execute_expecting_success,
-    execute_successful_batch, metadata, single_module_event,
+    execute_successful_batch, metadata, single_module_event, update_metadata,
 };
 use crate::fixture::genesis::GenesisAccount;
 use crate::operations;
@@ -11,7 +11,7 @@ use crate::registry::TestGroup;
 use anyhow::{Context, Result, ensure};
 use concordium_rust_sdk::base::protocol_level_tokens::{
     TokenAdminRole, TokenAmount, TokenId, TokenModuleAccountState, TokenModuleEvent,
-    operations as token_operations,
+    token_operations,
 };
 use concordium_rust_sdk::{id::types::AccountAddress, types::hashes::BlockHash, v2::Client};
 
@@ -291,14 +291,9 @@ async fn update_metadata_while_paused(
     role_holder: &GenesisAccount,
     id: &TokenId,
 ) -> Result<()> {
-    let replacement = metadata("https://example.invalid/paused-administration");
-    let updated = execute_expecting_success(
-        client,
-        role_holder,
-        id,
-        token_operations::update_metadata(replacement.clone()),
-    )
-    .await?;
+    let replacement = "https://example.invalid/paused-administration";
+    let updated =
+        execute_expecting_success(client, role_holder, id, update_metadata(replacement)).await?;
     let state = client
         .get_token_info(id.clone(), updated)
         .await?
@@ -306,7 +301,7 @@ async fn update_metadata_while_paused(
         .token_state
         .decode_module_state()?;
     ensure!(
-        state.metadata == Some(replacement) && state.paused == Some(true),
+        state.metadata == Some(metadata(replacement)) && state.paused == Some(true),
         "Metadata replacement did not retain the reference and paused state"
     );
     Ok(())

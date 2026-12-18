@@ -9,8 +9,7 @@ use anyhow::{Context, Result, ensure};
 use concordium_rust_sdk::base::{
     common::cbor::cbor_encode,
     protocol_level_tokens::{
-        TokenAdminRole, TokenAmount, TokenId, TokenModuleInitializationParameters,
-        operations as token_operations,
+        TokenAdminRole, TokenAmount, TokenId, TokenModuleInitializationParameters, token_operations,
     },
     updates::CreatePlt,
 };
